@@ -3,7 +3,7 @@ name: hdd-workflow
 description: 初始化、接入、升级或精简项目的 HDD 文档工作流。用户要求新建项目协作约定、识别已有 PRD/GDD 与 Handoff、补建需求和决策日志、引入结构化计划或开发计划画布时使用。为项目安装可离线查看的 HTML 泳道画布和机械校验命令。文档膨胀、过期或重复时用于审查和清理；普通接手、例行交接和只读咨询沿用项目约定。
 compatibility: 需要 Node.js 18 或以上及对目标项目 docs 目录的写入权限。生成画布在现代浏览器中离线运行。
 metadata:
-  version: "0.2"
+  version: "0.2.1"
 ---
 
 # HDD Workflow
