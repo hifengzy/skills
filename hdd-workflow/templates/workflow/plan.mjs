@@ -3,12 +3,116 @@ import { lstatSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSyn
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const workflowVersion = "0.1";
+export const workflowVersion = "0.2";
 export const generatedMarker = "<!-- init-workflow:generated-plan -->";
 export const defaultPaths = {
   main: "docs/main.md", handoff: "docs/handoff.md", changelog: "docs/changelog.md",
   plan: "docs/plan.json", canvas: "docs/plan.html"
 };
+
+export const rulesStart = "<!-- init-workflow:begin -->";
+export const rulesEnd = "<!-- init-workflow:end -->";
+export const rootRules = [
+  rulesStart, "## HDD 协作与文档纪律", "",
+  "接手先读 [项目工作流](docs/workflow.md) 与 Handoff，按当前任务读取相关来源；禁止无差别扫描文档。",
+  "必须优先更新已有文档；仅在存在独立、持续价值时新增，并说明理由。",
+  "同一需求、规则、任务或状态只有一个权威来源，其余使用引用而非复制。",
+  "Handoff 仅保留当前状态、实际验证、阻塞和下一步，禁止累积会话或历史流水账。",
+  "有实质变更时同步淘汰被替代的信息；无独立价值的旧文档在核对引用后删除，通过 Git 历史追溯，不另建冗余归档。",
+  "交付前检查受影响文档的准确性、时效、冗余、引用及计划同步，执行项目工作流的校验；只读任务不写文档。",
+  rulesEnd
+].join("\n");
+export const workflowPolicy = [
+  "## 轻量化与收尾", "",
+  "- 先定位权威文档，更新对应章节；新增专项文档前说明其独立价值、使用场景及入口，不能只为记录本次会话。",
+  "- 区分现行规则（主文档）、任务状态与依赖（Plan）、当前进展/阻塞（Handoff）、重大取舍（决策日志）。允许短摘要和引用，禁止复制整段规则、任务表或报告。",
+  "- Handoff 每轮替换失效状态；计划删掉不再影响当前依赖或验收的完成/取消任务及对应连线、来源、Handoff 引用；不要虚构进展。",
+  "- 清理前确认无代码、构建、资产来源、外部约束或当前验收依赖；保留必要的原始证据或依法/按用户要求保留的记录，标明用途及按需读取。未受授权或归属存疑时不擅自删除。",
+  "- 删除或合并前核对引用；有 Git 历史时用它追溯，未纳入版本控制且不可恢复的原始材料先征得授权。禁止为已失效的普通记录新增归档文档。",
+  "- 收尾：核对本轮变更与证据 → 更新权威来源 → 清理失效/重复信息 → 核对引用和依赖 → 按需 build → check；报告实际结果、警告及仍需人工核对的事项。",
+  "- check 仅检查机械条件：登记文档、规则入口、受管活动 Markdown 的本地文件链接、计划结构、依赖、来源及画布同步。Handoff 默认超过 8192 UTF-8 字节时给出软警告（配置 handoffWarningBytes 可调整）；语义过期、重复和必要性由 Agent 审查，不以字数强制删内容。"
+].join("\n");
+
+export function activeRulesPath(root) {
+  const override = entry(projectPath(root, "AGENTS.override.md"));
+  if (override && readProjectFile(root, "AGENTS.override.md").trim()) return "AGENTS.override.md";
+  return entry(projectPath(root, "AGENTS.md")) ? "AGENTS.md" : null;
+}
+
+function markdownTargets(content) {
+  // Standard inline Markdown destinations and reference definitions.
+  // Ignore fenced code and inline code examples; no external/network checks.
+  const lines = content.split(/\r?\n/);
+  let fence = null;
+  const targets = [];
+  for (let line of lines) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence || /^(?: {4}|\t)/.test(line)) continue;
+    line = line.replace(/(`+).*?\1/g, "").replace(/<!--.*?-->/g, "");
+    const ref = line.match(/^ {0,3}\[[^\]]+\]:\s*(<[^>]+>|\S+)/);
+    if (ref) targets.push(ref[1]);
+    for (const match of line.matchAll(/(?<!\\)\]\(/g)) {
+      let start = match.index + 2;
+      while (/\s/.test(line[start] ?? "")) start++;
+      if (line[start] === "<") {
+        const end = line.indexOf(">", start + 1);
+        if (end >= 0) targets.push(line.slice(start, end + 1));
+        continue;
+      }
+      let end = start, depth = 0;
+      while (end < line.length) {
+        const ch = line[end];
+        if (ch === "\\" && end + 1 < line.length) { end += 2; continue; }
+        if (ch === "(") depth++;
+        if (ch === ")" && depth-- === 0) break;
+        if (/\s/.test(ch) && depth === 0) break;
+        end++;
+      }
+      if (end > start) targets.push(line.slice(start, end));
+    }
+  }
+  return targets.map(raw => raw.replace(/^<|>$/g, "").replace(/\\([() ])/g, "$1"));
+}
+
+function hasCurrentRules(content) {
+  return content.includes(rootRules) && content.split(rulesStart).length === 2 && content.split(rulesEnd).length === 2;
+}
+
+export function auditProject({ root, paths, config, read = path => readProjectFile(root, path) }) {
+  const rulesPath = activeRulesPath(root);
+  expect(rulesPath && entry(projectPath(root, "AGENTS.md")) && hasCurrentRules(read("AGENTS.md")) && hasCurrentRules(read(rulesPath)), "项目协作规则缺少当前 HDD 受管约束，请重新运行 Skill init 或人工合并。");
+  const workflow = read("docs/workflow.md");
+  expect(workflow.includes(workflowPolicy), "项目工作流缺少当前轻量化约束，请重新运行 Skill init 或人工合并。");
+  const plan = JSON.parse(read(paths.plan));
+  const documents = new Set([paths.main, paths.handoff, paths.changelog, "docs/workflow.md", "AGENTS.md", rulesPath,
+    ...Object.values(plan.sources).map(source => source.path).filter(path => /\.md$/i.test(path))]);
+  const errors = [];
+  for (const path of documents) {
+    const from = projectPath(root, path);
+    for (const raw of markdownTargets(read(path))) {
+      if (!raw || raw.startsWith("#") || raw.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(raw)) continue;
+      let decoded;
+      try { decoded = decodeURIComponent(raw.split(/[?#]/)[0]); } catch { errors.push(path + " → " + raw); continue; }
+      if (!decoded) continue;
+      const target = decoded.startsWith("/") ? resolve(root, "." + decoded) : resolve(dirname(from), decoded);
+      const rel = relative(root, target);
+      if (rel === "") continue;
+      if (isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep)) { errors.push(path + " → " + raw); continue; }
+      try { if (!entry(projectPath(root, rel.split(sep).join("/")))) errors.push(path + " → " + raw); }
+      catch { errors.push(path + " → " + raw); }
+    }
+  }
+  expect(errors.length === 0, "活动文档本地链接无效：\n" + errors.join("\n"));
+  const limit = config.handoffWarningBytes ?? 8192;
+  expect(Number.isSafeInteger(limit) && limit > 0, "handoffWarningBytes 必须为正整数。");
+  const bytes = Buffer.byteLength(read(paths.handoff), "utf8");
+  return bytes > limit ? ["Handoff " + bytes + " 字节超过建议 " + limit + " 字节；请人工检查快照是否膨胀。"] : [];
+}
 
 const statusNames = new Set(["done", "in-progress", "ready", "decision", "verify", "waiting", "planned", "explore"]);
 const humanTypes = new Set(["none", "decide", "approve", "test", "prepare"]);
@@ -215,14 +319,17 @@ function run() {
   const result = compilePlan({ root, paths, template });
   const canvas = projectPath(root, paths.canvas);
   const existing = entry(canvas) ? readProjectFile(root, paths.canvas) : null;
-  if (existing !== null) expect(existing.startsWith("<!doctype html>\n" + generatedMarker), "保留已有外部画布，请使用其原生成工具：" + paths.canvas);
+  const external = existing !== null && !existing.startsWith("<!doctype html>\n" + generatedMarker);
   if (command === "check") {
-    expect(existing === result.html, "画布缺失或已过期，运行 node docs/.workflow/plan.mjs build。");
+    for (const warning of auditProject({ root, paths, config })) console.warn("警告：" + warning);
+    if (external) console.warn("警告：外部画布未验证，请使用其原生成工具：" + paths.canvas);
+    else expect(existing === result.html, "画布缺失或已过期，运行 node docs/.workflow/plan.mjs build。");
   } else if (existing !== result.html) {
+    expect(!external, "保留已有外部画布，请使用其原生成工具：" + paths.canvas);
     expect(paths.canvas.startsWith("docs/"), "新版画布只能写入项目根 docs/。");
     saveReplace(canvas, result.html);
   }
-  console.log("通过 · " + result.tasks + " 个任务 · " + result.edges + " 条连线 · " + paths.canvas);
+  console.log((external ? "结构检查通过（外部画布未验证）" : "通过") + " · " + result.tasks + " 个任务 · " + result.edges + " 条连线 · " + paths.canvas);
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

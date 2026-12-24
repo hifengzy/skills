@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   compilePlan, defaultPaths, entry, expect, generatedMarker, projectPath,
-  readProjectFile, relativeLink, saveReplace, workflowVersion
+  readProjectFile, relativeLink, saveReplace, workflowVersion, rootRules, workflowPolicy, activeRulesPath
 } from "../templates/workflow/plan.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -65,12 +66,12 @@ function candidatesFor(root) {
 function readConfig(root) {
   if (!entry(projectPath(root, configPath))) return null;
   const config = JSON.parse(readProjectFile(root, configPath));
-  expect(config?.workflowVersion === workflowVersion && config.paths && typeof config.paths === "object",
+  expect(["0.1", workflowVersion].includes(config?.workflowVersion) && config.paths && typeof config.paths === "object",
     "已有工作流配置无法识别：" + configPath);
   return config;
 }
 
-function workflowDoc(root, paths, hasRootRules) {
+function workflowDocV01(root, paths, hasRootRules) {
   const link = (role, name) => "[" + name + "](" + relativeLink(resolve(root, playbookPath), projectPath(root, paths[role])) + ")";
   return [
     "<!-- init-workflow:project-playbook -->", "", "# 项目工作流", "",
@@ -94,29 +95,31 @@ function workflowDoc(root, paths, hasRootRules) {
   ].join("\n");
 }
 
-function chooseRulesFile(root) {
-  const override = entry(projectPath(root, "AGENTS.override.md"));
-  if (override) {
-    const contents = readProjectFile(root, "AGENTS.override.md");
-    if (contents.trim()) return "AGENTS.override.md";
-  }
-  return entry(projectPath(root, "AGENTS.md")) ? "AGENTS.md" : null;
+function workflowDoc(root, paths) {
+  return workflowDocV01(root, paths, true)
+    .replace("有实质进展时更新已验证结果、阻塞、接下来要做的事及相应任务 ID。", "有实质进展时替换当前状态，写明已验证结果、阻塞、下一步及任务 ID，清除被覆盖的信息。")
+    .replace("追加原规则、新决定、原因及影响。", "记录原规则、新决定、原因及影响；淘汰被覆盖且不再有独立价值的历史。")
+    .replace("收尾时对照实际变化和证据核对受影响的文档。", workflowPolicy)
+    .replace("需求内容、验收证据与本轮更新范围由 Agent 根据任务核对。", "校验还检查活动文档的本地链接和当前受管约束；外部画布单列未验证。需求内容、验收证据、信息有效性与冗余由 Agent 核对。");
 }
 
+const chooseRulesFile = activeRulesPath;
+const legacyRootRules = [
+  rulesStart, "## 项目交接与计划画布", "",
+  "接手时先查看 [项目工作流](docs/workflow.md)，按其中的实际路径读取 Handoff，再查相关需求、计划和验证证据。",
+  "出现实质进展时，按项目工作流更新受影响的文档，并运行其中的机械校验。",
+  rulesEnd
+].join("\n");
+
 function addRules(existing) {
-  const block = [
-    rulesStart,
-    "## 项目交接与计划画布",
-    "",
-    "接手时先查看 [项目工作流](docs/workflow.md)，按其中的实际路径读取 Handoff，再查相关需求、计划和验证证据。",
-    "出现实质进展时，按项目工作流更新受影响的文档，并运行其中的机械校验。",
-    rulesEnd
-  ].join("\n");
   if (existing.includes(rulesStart) || existing.includes(rulesEnd)) {
-    expect(existing.includes(block), "已有工作流说明经过修改，请保留并人工核对！");
-    return existing;
+    expect(existing.split(rulesStart).length === 2 && existing.split(rulesEnd).length === 2,
+      "存在重复或不完整的受管根规则，请人工核对。");
+    if (existing.includes(rootRules)) return existing;
+    expect(existing.includes(legacyRootRules), "已有受管规则经过修改，请人工合并当前 HDD 约束后重试。");
+    return existing.replace(legacyRootRules, rootRules);
   }
-  return existing.trimEnd() ? existing + (existing.endsWith("\n") ? "\n" : "\n\n") + block + "\n" : block + "\n";
+  return existing.trimEnd() ? existing + (existing.endsWith("\n") ? "\n" : "\n\n") + rootRules + "\n" : rootRules + "\n";
 }
 
 function init(root, values, config, candidates) {
@@ -135,8 +138,12 @@ function init(root, values, config, candidates) {
     expect(!support.has(paths[role]) && extname(paths[role]).toLowerCase() === extname(defaultPaths[role]),
       "文档角色的文件类型或位置无效：" + role + " → " + paths[role]);
   }
-  const rules = chooseRulesFile(root);
+  const existingRules = chooseRulesFile(root);
+  const rules = existingRules ?? "AGENTS.md";
+  const rulePaths = [...new Set(["AGENTS.md", rules])];
   const create = new Map();
+  const replace = new Map();
+  const upgrading = config?.workflowVersion === "0.1";
   const reused = [];
   const stage = (path, generate) => {
     const existing = entry(projectPath(root, path));
@@ -148,7 +155,7 @@ function init(root, values, config, candidates) {
     expect(path.startsWith("docs/"), "所有新文件须位于项目根 docs/：" + path);
     create.set(path, generate());
   };
-  const read = path => create.get(path) ?? readProjectFile(root, path);
+  const read = path => replace.get(path) ?? create.get(path) ?? readProjectFile(root, path);
   stage(paths.main, () => readTemplate("main.md"));
   stage(paths.handoff, () => readTemplate("handoff.md")
     .replace("(plan.json)", "(" + relativeLink(resolve(root, paths.handoff), resolve(root, paths.plan)) + ")")
@@ -160,10 +167,27 @@ function init(root, values, config, candidates) {
     return asJSON(template);
   });
   stage(configPath, () => asJSON({ workflowVersion, paths }));
-  stage(playbookPath, () => workflowDoc(root, paths, !!rules));
+  stage(playbookPath, () => workflowDoc(root, paths));
   stage(helperPath, () => readTemplate("workflow/plan.mjs"));
   stage(templatePath, () => readTemplate("workflow/plan.template.html"));
 
+  if (upgrading) {
+    if (!create.has(helperPath)) {
+      const digest = createHash("sha256").update(read(helperPath)).digest("hex");
+      expect(digest === "e300108c34d705582d2b62c9d86e672761716b9796a52076a033f7a5dae5229a" || read(helperPath) === readTemplate("workflow/plan.mjs"),
+        "已有校验器经过修改，请人工核对，未覆盖任何文件。");
+      if (read(helperPath) !== readTemplate("workflow/plan.mjs")) replace.set(helperPath, readTemplate("workflow/plan.mjs"));
+    }
+    if (!create.has(playbookPath) && !read(playbookPath).includes(workflowPolicy)) {
+      expect([workflowDocV01(root, paths, true), workflowDocV01(root, paths, false)].includes(read(playbookPath)),
+        "已有项目工作流经过修改，请人工合并新版轻量化规则，未覆盖任何文件。");
+      replace.set(playbookPath, workflowDoc(root, paths));
+    }
+    replace.set(configPath, asJSON({ ...config, workflowVersion }));
+  }
+  expect(read(helperPath) === readTemplate("workflow/plan.mjs"),
+    "项目校验器不是当前 Skill 的受管版本；请核对并手动合并，不自动覆盖。");
+  expect(read(playbookPath).includes(workflowPolicy), "项目工作流缺少新版轻量化规则，请人工核对。");
   expect(read(playbookPath).startsWith("<!-- init-workflow:project-playbook -->"),
     "保留已有 docs/workflow.md，请先核对项目工作流入口冲突。");
   const expected = compilePlan({ root, paths, read, template: read(templatePath) });
@@ -172,19 +196,24 @@ function init(root, values, config, candidates) {
   const canvasIsExternal = canvas !== null && !canvas.startsWith("<!doctype html>\n" + generatedMarker);
   stage(paths.canvas, () => expected.html);
 
-  const originalRules = rules ? readProjectFile(root, rules) : "";
-  const nextRules = rules ? addRules(originalRules) : null;
+  for (const path of rulePaths) {
+    const exists = entry(projectPath(root, path));
+    const originalRules = exists ? readProjectFile(root, path) : "";
+    const nextRules = addRules(originalRules);
+    if (!exists) create.set(path, nextRules);
+    else if (nextRules !== originalRules) replace.set(path, nextRules);
+  }
 
   for (const [path, contents] of create) {
     const target = projectPath(root, path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, contents, { flag: "wx" });
   }
-  if (rules && nextRules !== originalRules) saveReplace(projectPath(root, rules), nextRules, resolve(root, "docs/.workflow"));
+  for (const [path, contents] of replace) saveReplace(projectPath(root, path), contents, resolve(root, "docs/.workflow"));
   console.log(asJSON({
     version: workflowVersion, root, paths, created: [...create.keys()], reused,
-    updated: rules && nextRules !== originalRules ? [rules] : [],
-    rules: rules ?? playbookPath,
+    updated: [...replace.keys()],
+    rules,
     canvas: canvasIsExternal ? "external" : !canvasExists || canvas === expected.html ? "current" : "stale"
   }).trimEnd());
 }
