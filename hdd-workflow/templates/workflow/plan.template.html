@@ -1,0 +1,533 @@
+<!doctype html>
+<!-- init-workflow:generated-plan -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>开发计划画布</title>
+<style>
+:root {
+  --ink: #191a30; --muted: #535771; --muted-light: #adb1ca;
+  --line: #dbddea; --line-dark: #9499b6; --panel: #fff;
+  --page: #f1f2f8; --accent: #5941ba; --navy: #20213e;
+  --stage-columns: 112px repeat(5, minmax(0, 1fr));
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible, a:focus-visible, .canvas-scroll:focus-visible { outline: 3px solid #7960da; outline-offset: 3px; }
+[hidden] { display: none !important; }
+header, main { width: min(100%, 1580px); margin-inline: auto; }
+header { padding: 24px clamp(12px, 3vw, 42px) 0; }
+main { padding: 18px clamp(12px, 3vw, 42px) 24px; }
+.hero { position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; padding: clamp(22px, 3vw, 36px); color: #fff; background: var(--navy); border-radius: 16px; }
+.hero::after {
+  content: ""; position: absolute; z-index: -1; inset: 0 0 0 42%;
+  background: repeating-linear-gradient(0deg, transparent 0 29px, #a9a7e324 29px 30px), repeating-linear-gradient(90deg, transparent 0 29px, #a9a7e324 29px 30px);
+  mask-image: linear-gradient(90deg, transparent, #000 82%);
+}
+.brand { margin: 0 0 10px; color: #d0c5ff; font: 600 .78rem ui-monospace, monospace; letter-spacing: .11em; text-transform: uppercase; overflow-wrap: anywhere; }
+h1 { margin: 0; font-size: clamp(1.8rem, 3.3vw, 3.25rem); line-height: 1.15; letter-spacing: -.055em; }
+.intro { margin: 10px 0 0; color: #e1e2f2; font-size: .92rem; line-height: 1.6; }
+.snapshot { white-space: nowrap; text-align: right; margin: 0; }
+.snapshot dt { font-size: .75rem; color: #d0d3e8; }
+.snapshot dd { margin: 6px 0 0; font: 600 1.12rem ui-monospace, monospace; letter-spacing: .035em; }
+.puyo-mark { display: flex; justify-content: flex-end; gap: 4px; margin-bottom: 12px; }
+.puyo-mark span { width: 12px; aspect-ratio: 1; border-radius: 4px; background: #a897f1; transform: rotate(-7deg); }
+.puyo-mark span:nth-child(2) { background: #eee1ff; transform: rotate(7deg); }
+.toolbar, .actions, .toggle { display: flex; align-items: center; gap: 6px; }
+.toolbar { justify-content: space-between; flex-wrap: wrap; gap: 9px; margin-bottom: 12px; }
+.actions { flex-wrap: wrap; }
+.toggle { gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: #e9eaf3; }
+.control {
+  padding: 8px 11px; border: 1px solid transparent; border-radius: 7px; color: var(--muted);
+  background: transparent; white-space: nowrap; min-height: 36px; font-size: .86rem; font-weight: 600;
+}
+.control:hover { background: #e8e5f5; color: var(--accent); }
+.control[aria-pressed="true"] { background: var(--panel); border-color: var(--line); color: var(--accent); }
+.actions .control[aria-pressed="true"] { background: #e8e2fc; border-color: #d8cdf8; }
+.count { margin-left: 4px; font: 600 .76rem ui-monospace, monospace; }
+.jump { display: none; margin-left: 2px; }
+.scope { margin: 0 0 10px; min-height: 1.45em; color: var(--muted); font-size: .81rem; }
+.legend { display: flex; flex-wrap: wrap; column-gap: 14px; row-gap: 6px; align-items: center; margin: 0 0 11px; font-size: .78rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.legend-line { width: 25px; border-top: 2px solid #6c7297; position: relative; margin-right: 4px; }
+.legend-line::after { content: ""; position: absolute; right: 0; top: -4px; border: 3px solid transparent; border-left-color: #6c7297; border-right: 0; }
+.legend-line.branch { border-top-style: dashed; }
+.legend .separator { height: 13px; border-left: 1px solid var(--line-dark); }
+.status { --signal: #5c6279; --signal-bg: #eef0f6; }
+.done { --signal: #22645c; --signal-bg: #e1f4ef; }
+.decision { --signal: #5b3aaf; --signal-bg: #eee7ff; }
+.verify { --signal: #84500e; --signal-bg: #fff0d9; }
+.in-progress { --signal: #334eab; --signal-bg: #e7ebff; }
+.ready { --signal: #225791; --signal-bg: #e4f0ff; }
+.waiting { --signal: #9a4330; --signal-bg: #fff0ea; }
+.planned { --signal: #515772; --signal-bg: #eceef6; }
+.explore { --signal: #59536c; --signal-bg: #f0ecf5; }
+.badge, .badge-mini { display: inline-flex; align-items: center; align-self: flex-start; white-space: nowrap; font-weight: 650; color: var(--signal); background: var(--signal-bg); border-radius: 4px; }
+.badge { font-size: .75rem; padding: 2px 6px; }
+.badge-mini { font-size: .69rem; padding: 2px 5px; }
+.canvas-scroll { overflow: auto; border: 1px solid #d2d5e6; border-radius: 13px; background: #fafaff; }
+.canvas { position: relative; min-width: 1160px; }
+.stages, .track { display: grid; grid-template-columns: var(--stage-columns); gap: 25px; padding-inline: 12px 15px; }
+.stages { position: relative; z-index: 2; background: #e9eaf4; color: var(--muted); border-bottom: 1px solid #d2d5e6; }
+.stage { padding: 12px 4px 11px; font-size: .86rem; font-weight: 750; }
+.stage.current { color: #5134a7; }
+.stage.current span { border-bottom: 2px solid #8e74e0; padding-bottom: 5px; }
+.track { position: relative; padding-block: 16px 16px; border-top: 1px solid #e0e2ee; background-image: radial-gradient(#575c8a16 1px, transparent 1px); background-size: 13px 13px; }
+.track:nth-child(2n) { background-color: #f4f5fc; }
+.track:first-child { border-top: 0; }
+.track-label { position: relative; z-index: 2; align-self: start; padding: 8px 0 3px 5px; }
+.track-label h2, .list-lane h2 { margin: 0; font-weight: 760; font-size: .98rem; }
+.track-label p, .list-lane p { margin: 5px 0 0; color: var(--muted); font-size: .76rem; }
+.track[data-track="later"] { border-top-style: dashed; }
+.cell { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
+.task {
+  position: relative; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  text-align: left; min-width: 0; height: 83px; padding: 7px 8px 7px 11px; border: 1px solid #d8daea;
+  border-radius: 8px; border-left: 3px solid var(--signal); color: var(--ink); background: var(--panel);
+  box-shadow: 0 1px 2px #34375e0b;
+}
+.task:hover, .task.is-selected { border-color: #7755ce; background: #f9f6ff; }
+.task.is-selected { outline: 2px solid #7755ce; outline-offset: 1px; }
+.task.is-muted { border-color: #dce0ee; background: #f3f4f9; box-shadow: none; }
+.task.is-muted .task-title, .task.is-muted .task-summary, .task.is-muted .badge-mini, .task.is-muted .task-human { color: #656984; }
+.task.is-muted .badge-mini { background: #e9eaf2; }
+.task-top { display: flex; align-items: center; justify-content: space-between; gap: 3px; width: 100%; }
+.task-human { color: #532f9d; font-size: .69rem; font-weight: 700; white-space: nowrap; }
+.task-title, .task-summary { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-title { font-size: .91rem; line-height: 1.28; font-weight: 750; }
+.task-summary { font-size: .73rem; line-height: 1.35; color: var(--muted); }
+.edges { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow: visible; }
+.edge { fill: none; stroke: #8189ad; stroke-width: 1.3; stroke-linejoin: round; }
+.edge.branch { stroke: #8c7bb3; stroke-dasharray: 3.2 2.7; }
+.edge.edge-muted { opacity: .3; }
+.edge.edge-selected { opacity: 1; stroke: #6038b6; stroke-width: 2.1; }
+.task-list { display: grid; gap: 10px; }
+.list-lane { border: 1px solid var(--line); border-radius: 11px; padding: 13px; background: #f8f8fe; }
+.list-lane header { width: 100%; padding: 0; margin: 0 0 9px; }
+.list-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; }
+.list-grid .task { justify-self: stretch; min-height: 83px; height: auto; }
+.list-grid .task-title, .list-grid .task-summary { white-space: normal; }
+.list-stage { color: var(--muted); font-size: .71rem; }
+.empty-board { padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: #fafaff; }
+.empty-board h2 { margin: 0; font-size: 1rem; }
+.empty-board p { margin: 8px 0 0; color: var(--muted); font-size: .85rem; }
+.footer nav { display: flex; gap: 14px; flex-wrap: wrap; }
+.footer a { color: #493398; text-underline-offset: 3px; }
+.footer { margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 20px; color: var(--muted); font-size: .78rem; line-height: 1.6; }
+dialog { position: fixed; max-width: min(100vw, 405px); width: 405px; margin: 0 0 0 auto; height: 100%; max-height: none; inset: 0 0 0 auto; padding: 0; border: 0; border-left: 1px solid #d4d6e8; background: #fff; color: var(--ink); box-shadow: -8px 0 40px #24264c2b; }
+dialog::backdrop { background: #17192e35; }
+.detail { padding: 20px 21px 24px; }
+.detail-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 13px; }
+.detail-path { margin: 0; color: var(--muted); font-size: .8rem; }
+.dismiss { display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: #f6f6fb; color: var(--ink); width: 39px; height: 39px; font-size: 1.3rem; }
+.detail h2 { margin: 9px 0 0; font-size: 1.65rem; letter-spacing: -.04em; line-height: 1.22; }
+.detail h3 { margin: 0 0 6px; font-size: .91rem; }
+.detail p { overflow-wrap: anywhere; }
+.detail-section { border-top: 1px solid var(--line); padding-top: 13px; margin-top: 16px; }
+.detail-section p { margin: 0; font-size: .87rem; line-height: 1.65; }
+.human-section { padding: 12px; background: #f4efff; border: 1px solid #e3d9fb; border-radius: 8px; }
+.human-section dl { display: grid; grid-template-columns: 39px minmax(0,1fr); gap: 8px; margin: 8px 0 0; font-size: .84rem; line-height: 1.5; }
+.human-section dt { font-weight: 700; color: #563fa0; }
+.human-section dd { margin: 0; }
+.relation, .sources { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.relation > li, .sources > li { min-width: 0; }
+.link-task, .source-link { background: #f6f6fc; color: #423279; border: 1px solid var(--line); padding: 7px 9px; border-radius: 6px; font-size: .82rem; width: 100%; text-align: left; display: block; text-decoration: none; }
+.link-task:hover, .source-link:hover { background: #efebfb; }
+.link-task small, .source-link small { display: block; color: var(--muted); margin-top: 2px; font-size: .75rem; }
+.link-task .direction { color: #573e9b; font-size: .74rem; margin-right: 6px; }
+.empty { color: var(--muted); }
+@media (max-width: 1210px) { .jump { display: inline-block; } }
+@media (max-width: 620px) {
+  header { padding-top: 12px; }
+  main { padding-top: 12px; }
+  .hero { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .snapshot { text-align: left; display: flex; align-items: baseline; gap: 6px; }
+  .snapshot dd { margin: 0; font-size: .8rem; }
+  .puyo-mark { display: none; }
+  .control { min-height: 42px; padding-inline: 9px; }
+  .dismiss { width: 44px; height: 44px; }
+  dialog { width: 100%; max-width: 100%; }
+}
+@media print {
+  @page { size: A3 portrait; margin: 6mm; }
+  body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .toolbar, .scope, dialog { display: none !important; }
+  .canvas-scroll { overflow: visible; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="hero">
+    <div>
+      <p class="brand" id="project"></p>
+      <h1>开发计划画布</h1>
+      <p class="intro">点击任务查看要做什么、谁需要介入，以及接下来流向哪里。</p>
+    </div>
+    <div>
+      <div class="puyo-mark" aria-hidden="true"><span></span><span></span></div>
+      <dl class="snapshot"><dt>计划快照</dt><dd id="snapshot"></dd></dl>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="toolbar">
+    <div class="actions" aria-label="任务范围" role="group">
+      <button type="button" class="control" data-filter="all" aria-pressed="true">全部<span class="count"></span></button>
+      <button type="button" class="control" data-filter="open" aria-pressed="false">未完成<span class="count"></span></button>
+      <button type="button" class="control" data-filter="human" aria-pressed="false">需要我<span class="count"></span></button>
+    </div>
+    <div class="actions">
+      <div class="toggle" aria-label="视图" role="group">
+        <button type="button" class="control" data-view="canvas" aria-pressed="true">路径图</button>
+        <button type="button" class="control" data-view="list" aria-pressed="false">任务列表</button>
+      </div>
+      <button type="button" class="control jump" id="current-jump">定位当前</button>
+    </div>
+  </div>
+  <p class="scope" id="scope" aria-live="polite"></p>
+  <div class="legend" id="legend" aria-label="图例"></div>
+  <div class="canvas-scroll" id="canvas-scroll" tabindex="0" role="region" aria-label="开发计划路径图，可横向滚动">
+    <div class="canvas" id="canvas">
+      <div class="stages" id="stages"><div class="stage">工作流</div></div>
+      <div id="tracks"></div>
+      <svg class="edges" id="edges" aria-hidden="true"></svg>
+    </div>
+  </div>
+  <div class="task-list" id="task-list" hidden></div>
+  <section class="empty-board" id="empty-board" hidden>
+    <h2>还没有计划任务</h2>
+    <p>先确认项目目标，再将第一批可执行任务写入计划。</p>
+  </section>
+  <footer class="footer"><span id="provenance"></span><nav id="documents" aria-label="项目文档"></nav></footer>
+</main>
+<dialog id="detail-dialog" aria-labelledby="detail-title">
+  <div class="detail">
+    <div class="detail-bar"><p class="detail-path" id="detail-path"></p><button type="button" class="dismiss" id="dismiss" aria-label="关闭任务详情">×</button></div>
+    <div id="detail-content"></div>
+  </div>
+</dialog>
+<script type="application/json" id="plan">__PLAN_DATA__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("plan").textContent);
+const statuses = {
+  done: "已完成", "in-progress": "进行中", ready: "可开工", decision: "待拍板", verify: "待复验",
+  waiting: "待准备", planned: "待开始", explore: "待讨论"
+};
+const humanLabels = { decide: "你拍板", approve: "你确认", test: "你试玩", prepare: "你提供" };
+const tasks = new Map(data.tasks.map(task => [task.id, task]));
+const stages = new Map(data.stages.map((stage, index) => [stage.id, { ...stage, index }]));
+const tracks = new Map(data.tracks.map((track, index) => [track.id, { ...track, index }]));
+const dom = Object.fromEntries(["project","documents","empty-board","snapshot","scope","legend","canvas-scroll","canvas","stages","tracks","edges","task-list","provenance","detail-dialog","detail-path","detail-content","dismiss","current-jump"].map(id => [id, document.getElementById(id)]));
+const filters = {
+  all: () => true,
+  open: task => task.status !== "done",
+  human: task => task.status !== "done" && task.human.type !== "none"
+};
+let filter = "all";
+let view = matchMedia("(max-width: 620px)").matches ? "list" : "canvas";
+let selectedId = null;
+let opener = null;
+const graphNodes = new Map();
+const graphTracks = new Map();
+
+function el(tag, className, value) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (value !== undefined) node.textContent = value;
+  return node;
+}
+
+function button(className, label, action) {
+  const node = el("button", className, label);
+  node.type = "button";
+  node.addEventListener("click", action);
+  return node;
+}
+
+function badge(status, mini = false) {
+  return el("span", (mini ? "badge-mini" : "badge") + " " + status, statuses[status]);
+}
+
+function taskButton(task, inList = false) {
+  const node = button("task status " + task.status, undefined, event => openTask(task.id, event.currentTarget));
+  node.dataset.task = task.id;
+  node.setAttribute("aria-haspopup", "dialog");
+  const top = el("span", "task-top");
+  top.append(badge(task.status, true));
+  if (humanLabels[task.human.type]) top.append(el("span", "task-human", humanLabels[task.human.type]));
+  node.append(top, el("span", "task-title", task.title), el("span", "task-summary", task.summary));
+  if (inList) {
+    const nextCount = data.edges.filter(edge => edge.fromId === task.id).length;
+    const stage = stages.get(task.stage).label;
+    node.append(el("span", "list-stage", nextCount ? stage + " · " + nextCount + " 个后续节点" : stage));
+  }
+  return node;
+}
+
+function renderGraph() {
+  dom.canvas.style.setProperty("--stage-columns", "112px repeat(" + stages.size + ", minmax(170px, 1fr))");
+  dom.canvas.style.minWidth = Math.max(620, 160 + stages.size * 200) + "px";
+  for (const stage of stages.values()) {
+    const heading = el("div", "stage" + (stage.id === data.focusStage ? " current" : ""));
+    heading.dataset.stage = stage.id;
+    heading.append(el("span", "", stage.label));
+    dom.stages.append(heading);
+  }
+  for (const track of tracks.values()) {
+    const row = el("section", "track");
+    row.dataset.track = track.id;
+    const label = el("div", "track-label");
+    label.append(el("h2", "", track.label), el("p", "", track.description));
+    row.append(label);
+    for (const stage of stages.values()) {
+      const cell = el("div", "cell");
+      for (const task of data.tasks.filter(item => item.track === track.id && item.stage === stage.id)) {
+        const node = taskButton(task);
+        graphNodes.set(task.id, node);
+        cell.append(node);
+      }
+      row.append(cell);
+    }
+    dom.tracks.append(row);
+    graphTracks.set(track.id, row);
+  }
+}
+
+function renderList() {
+  dom["task-list"].replaceChildren();
+  for (const track of tracks.values()) {
+    const items = data.tasks.filter(task => task.track === track.id && filters[filter](task));
+    if (!items.length) continue;
+    const lane = el("section", "list-lane");
+    const heading = el("header");
+    heading.append(el("h2", "", track.label), el("p", "", track.description));
+    const grid = el("div", "list-grid");
+    grid.append(...items.map(task => taskButton(task, true)));
+    lane.append(heading, grid);
+    dom["task-list"].append(lane);
+  }
+}
+
+function svg(tag, attrs) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+  return node;
+}
+
+function drawEdges() {
+  if (view !== "canvas") return;
+  const base = dom.canvas.getBoundingClientRect();
+  if (!base.width) return;
+  dom.edges.setAttribute("viewBox", "0 0 " + base.width + " " + base.height);
+  dom.edges.setAttribute("width", base.width);
+  dom.edges.setAttribute("height", base.height);
+  const defs = svg("defs", {});
+  for (const [id, color] of Object.entries({ flow: "#8189ad", branch: "#8c7bb3", selected: "#6038b6" })) {
+    const marker = svg("marker", { id: "arrow-" + id, viewBox: "0 0 7 7", markerWidth: 6, markerHeight: 6, refX: 6, refY: 3.5, orient: "auto" });
+    marker.append(svg("path", { fill: color, d: "M0 0 L7 3.5 L0 7 Z" }));
+    defs.append(marker);
+  }
+  const rect = node => {
+    const r = node.getBoundingClientRect();
+    return { l: r.left - base.left, r: r.right - base.left, t: r.top - base.top, b: r.bottom - base.top, x: (r.left + r.right) / 2 - base.left, y: (r.top + r.bottom) / 2 - base.top };
+  };
+  const laneRects = new Map([...graphTracks].map(([id, row]) => [id, rect(row)]));
+  const nodeRects = new Map([...graphNodes].map(([id, node]) => [id, rect(node)]));
+  const paths = data.edges.map((edge, index) => {
+    const a = tasks.get(edge.fromId), b = tasks.get(edge.toId);
+    const start = nodeRects.get(a.id), end = nodeRects.get(b.id);
+    const from = stages.get(a.stage).index, to = stages.get(b.stage).index;
+    const sameLane = a.track === b.track;
+    const offset = (index % 4) * 3;
+    let path;
+    if (sameLane && from === to) {
+      const forward = end.y > start.y;
+      path = "M" + start.x + " " + (forward ? start.b : start.t) + " V" + (forward ? end.t : end.b);
+    } else if (sameLane && Math.abs(from - to) === 1) {
+      const forward = to > from;
+      const startX = forward ? start.r : start.l;
+      const endX = forward ? end.l : end.r;
+      const gutter = (startX + endX) / 2 + offset - 4;
+      path = "M" + startX + " " + start.y + " H" + gutter + " V" + end.y + " H" + endX;
+    } else if (from === to) {
+      const gutter = Math.min(base.width - 3, start.r + 7 + offset);
+      path = "M" + start.r + " " + start.y + " H" + gutter + " V" + end.y + " H" + end.r;
+    } else {
+      const forward = to > from;
+      const downward = end.y > start.y;
+      const startX = forward ? start.r : start.l;
+      const endX = forward ? end.l : end.r;
+      const exitX = startX + (forward ? 1 : -1) * (7 + offset);
+      const entryX = endX + (forward ? -1 : 1) * (7 + offset);
+      const targetLane = laneRects.get(b.track);
+      const rail = sameLane || downward ? targetLane.t + 4 + offset : targetLane.b - 4 - offset;
+      path = "M" + startX + " " + start.y + " H" + exitX + " V" + rail + " H" + entryX + " V" + end.y + " H" + endX;
+    }
+    const focus = selectedId === a.id || selectedId === b.id;
+    const muted = selectedId ? !focus : !filters[filter](a) && !filters[filter](b);
+    return {
+      focus,
+      node: svg("path", {
+        d: path, class: "edge " + edge.kind + (focus ? " edge-selected" : muted ? " edge-muted" : ""),
+        "marker-end": "url(#arrow-" + (focus ? "selected" : edge.kind) + ")"
+      })
+    };
+  });
+  dom.edges.replaceChildren(defs, ...paths.sort((a, b) => Number(a.focus) - Number(b.focus)).map(path => path.node));
+}
+
+function updateView() {
+  const isCanvas = view === "canvas";
+  const empty = data.tasks.length === 0;
+  dom["empty-board"].hidden = !empty;
+  dom["canvas-scroll"].hidden = empty || !isCanvas;
+  dom["task-list"].hidden = empty || isCanvas;
+  dom["current-jump"].hidden = empty || !isCanvas || !data.focusStage;
+  for (const node of document.querySelectorAll("[data-view]")) node.setAttribute("aria-pressed", node.dataset.view === view);
+  for (const node of document.querySelectorAll("[data-filter]")) node.setAttribute("aria-pressed", node.dataset.filter === filter);
+  const count = data.tasks.filter(filters[filter]).length;
+  const summaries = { all: "全项目 · " + count + " 个任务", open: "未完成 · " + count + " 个任务", human: "需要你拍板、准备、确认或试玩 · " + count + " 个任务" };
+  dom.scope.textContent = summaries[filter] + (isCanvas && filter !== "all" ? "。其他节点淡化，供追踪上下游。" : "");
+  if (!isCanvas) {
+    renderList();
+    return;
+  }
+  for (const [id, node] of graphNodes) {
+    node.classList.toggle("is-muted", !filters[filter](tasks.get(id)));
+    node.classList.toggle("is-selected", selectedId === id);
+  }
+  drawEdges();
+}
+
+function detailSection(title, body, extraClass = "") {
+  const section = el("section", "detail-section " + extraClass);
+  section.append(el("h3", "", title), body);
+  return section;
+}
+
+function humanSection(task) {
+  if (task.human.type === "none") return detailSection("人工介入", el("p", "", "无需你介入。"));
+  const rows = el("dl");
+  for (const [label, key] of [["要做","action"],["准备","preparation"],["时机","when"]]) {
+    rows.append(el("dt", "", label), el("dd", "", task.human[key]));
+  }
+  return detailSection("人工介入 · " + humanLabels[task.human.type], rows, "human-section");
+}
+
+function relations(task) {
+  const list = el("ul", "relation");
+  const relevant = data.edges.filter(edge => edge.fromId === task.id || edge.toId === task.id);
+  if (!relevant.length) return el("p", "empty", "独立任务，当前没有排定上下游。");
+  for (const edge of relevant) {
+    const incoming = edge.toId === task.id;
+    const related = tasks.get(incoming ? edge.fromId : edge.toId);
+    const item = el("li");
+    const link = button("link-task", undefined, () => openTask(related.id));
+    const direction = incoming ? "来自" : "流向";
+    link.append(el("span", "direction", direction + (edge.kind === "branch" ? " · 支线" : "")), el("span", "", related.title));
+    if (edge.note) link.append(el("small", "", edge.note));
+    item.append(link);
+    list.append(item);
+  }
+  return list;
+}
+
+function sourceList(task) {
+  const list = el("ul", "sources");
+  if (!task.sources.length) return el("p", "empty", "待关联项目资料。");
+  for (const ref of task.sources) {
+    const source = data.sources[ref.id];
+    const item = el("li");
+    const link = el("a", "source-link");
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.href = ref.href;
+    link.append(el("span", "", source.label), el("small", "", ref.section));
+    item.append(link);
+    list.append(item);
+  }
+  return list;
+}
+
+function openTask(id, sourceButton) {
+  const task = tasks.get(id);
+  if (sourceButton) opener = sourceButton;
+  selectedId = id;
+  dom["detail-path"].textContent = tracks.get(task.track).label + " / " + stages.get(task.stage).label + (task.code ? " / " + task.code : "");
+  const title = el("h2", "", task.title);
+  title.id = "detail-title";
+  const contents = [
+    badge(task.status),
+    title,
+    detailSection("任务内容", el("p", "", task.detail)),
+    humanSection(task),
+    detailSection("任务流向", relations(task)),
+    detailSection(task.basis === "proposed" ? "依据 · 画布拟议任务" : "依据", sourceList(task))
+  ];
+  dom["detail-content"].replaceChildren(...contents);
+  if (!dom["detail-dialog"].open) dom["detail-dialog"].showModal();
+  dom["detail-dialog"].scrollTop = 0;
+  dom.dismiss.focus();
+  if (view === "canvas") updateView();
+}
+
+function drawLegend() {
+  for (const [className, label] of [["flow","任务流转"],["branch","并行支线 / 建议衔接"]]) {
+    const group = el("span");
+    group.append(el("i", "legend-line " + className), document.createTextNode(label));
+    dom.legend.append(group);
+  }
+  dom.legend.append(el("span", "separator"));
+  const visibleStatuses = new Set(data.tasks.map(task => task.status));
+  for (const status of Object.keys(statuses)) {
+    if (visibleStatuses.has(status)) dom.legend.append(badge(status, true));
+  }
+}
+
+document.title = data.project + " · 开发计划画布";
+dom.project.textContent = data.project;
+dom.snapshot.textContent = data.snapshotDate || "尚未排定";
+dom.provenance.textContent = "任务与状态来自结构化计划" + (data.sourceCommit ? " · 工程记录 " + data.sourceCommit : "");
+for (const doc of data.documents) {
+  const link = el("a", "", doc.label);
+  link.href = doc.href;
+  dom.documents.append(link);
+}
+for (const node of document.querySelectorAll("[data-filter]")) {
+  node.querySelector(".count").textContent = data.tasks.filter(filters[node.dataset.filter]).length;
+  node.addEventListener("click", () => { filter = node.dataset.filter; updateView(); });
+}
+for (const node of document.querySelectorAll("[data-view]")) {
+  node.addEventListener("click", () => { view = node.dataset.view; updateView(); });
+}
+dom["current-jump"].addEventListener("click", () => {
+  const current = dom.stages.querySelector("[data-stage=" + data.focusStage + "]");
+  dom["canvas-scroll"].scrollLeft = current.offsetLeft - 12;
+});
+dom.dismiss.addEventListener("click", () => dom["detail-dialog"].close());
+dom["detail-dialog"].addEventListener("click", event => {
+  if (event.target === dom["detail-dialog"]) {
+    const bounds = event.target.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right) event.target.close();
+  }
+});
+dom["detail-dialog"].addEventListener("close", () => {
+  selectedId = null;
+  if (view === "canvas") updateView();
+  opener?.focus();
+  opener = null;
+});
+renderGraph();
+drawLegend();
+updateView();
+new ResizeObserver(drawEdges).observe(dom.canvas);
+</script>
+</body>
+</html>
